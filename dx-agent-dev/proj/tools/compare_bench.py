@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Compare telemetry JSONL files from bounded and SPSC runs."""
+
+import json
+import sys
+from pathlib import Path
+
+
+def load_samples(path):
+    samples = []
+    summary = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        item = json.loads(line)
+        if item.get("type") == "summary":
+            summary = item
+        elif item.get("type") == "sample":
+            samples.append(item)
+    return samples, summary
+
+
+def mean(values):
+    return sum(values) / len(values) if values else 0.0
+
+
+def report(name, samples, summary):
+    rates = [
+        item["throughput"]["completed_windows_s"] for item in samples
+    ]
+    realtime = [
+        item["throughput"]["realtime_factor"] for item in samples
+    ]
+    cpu = [item["cpu"]["process_percent"] for item in samples]
+    states = [item["bottleneck"]["state"] for item in samples]
+    return {
+        "name": name,
+        "samples": len(samples),
+        "mean_completed_windows_s": mean(rates),
+        "mean_realtime_factor": mean(realtime),
+        "mean_process_cpu_percent": mean(cpu),
+        "rss_peak_bytes": summary.get("rss_peak_bytes", 0),
+        "cpu_temperature_peak_c": summary.get("cpu_temperature_peak_c", 0),
+        "bottleneck_states": sorted(set(states)),
+        "telemetry_dropped": summary.get("telemetry_dropped", 0),
+    }
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit(
+            "usage: compare_bench.py bounded.jsonl spsc.jsonl")
+    bounded = report("bounded", *load_samples(sys.argv[1]))
+    spsc = report("spsc", *load_samples(sys.argv[2]))
+    result = {"bounded": bounded, "spsc": spsc}
+    if bounded["mean_realtime_factor"] >= spsc["mean_realtime_factor"]:
+        result["recommended_queue"] = "bounded"
+    else:
+        result["recommended_queue"] = "spsc"
+    print(json.dumps(result, indent=2))
+
+
+if __name__ == "__main__":
+    main()

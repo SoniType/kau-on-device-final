@@ -26,3 +26,20 @@ __pycache__/
 # build artifacts
 cpp_recognize/recognize
 *.log
+
+# dx-agent-dev local build, firmware build, and run output
+build/
+build-host/
+build-pico/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+compile_commands.json
+*.o
+*.a
+*.uf2
+*.jsonl
+*.out
+*.err
+dx-agent-dev/**/compare.json
+dx-agent-dev/**/third_party/nlohmann-pkg/

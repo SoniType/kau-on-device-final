@@ -1,0 +1,78 @@
+{
+  "model": {
+    "path": "models/resnet18_v1.dxnn"
+  },
+  "audio": {
+    "device": "hw:2,0",
+    "window_ms": 1000,
+    "hop_ms": 50,
+    "source_rate": 48000,
+    "target_rate": 16000,
+    "prefer_mmap": true
+  },
+  "pipeline": {
+    "slot_count": 8,
+    "dxrt_buffer_count": 4,
+    "max_inflight": 4
+  },
+  "decision": {
+    "consecutive_count": 3,
+    "cooldown_ms": 1500,
+    "thresholds": {
+      "whistle_up": 0.5,
+      "whistle_down": 0.5,
+      "tongue_click2": 0.5,
+      "shh": 0.5,
+      "clap2": 0.5,
+      "speech": 1.0,
+      "background": 1.0
+    }
+  },
+  "key_mapping": {
+    "whistle_up": {
+      "key": "a",
+      "modifier": 0,
+      "hold_ms": 25
+    },
+    "whistle_down": {
+      "key": "b",
+      "modifier": 0,
+      "hold_ms": 25
+    },
+    "tongue_click2": {
+      "key": "c",
+      "modifier": 0,
+      "hold_ms": 25
+    },
+    "shh": {
+      "key": "d",
+      "modifier": 0,
+      "hold_ms": 25
+    },
+    "clap2": {
+      "key": "e",
+      "modifier": 0,
+      "hold_ms": 25
+    }
+  },
+  "hid": {
+    "enabled": true,
+    "transport": "network",
+    "network_host": "auto",
+    "network_port": 8765,
+    "usb_device": "/dev/hidg0",
+    "uart_device": "/dev/serial0",
+    "baud": 115200,
+    "max_retries": 3,
+    "ack_timeout_ms": 100
+  },
+  "developer": {
+    "enabled": true,
+    "interval_ms": 1000,
+    "jsonl": "telemetry.jsonl",
+    "power_sysfs_path": "",
+    "bottleneck_confirmation_intervals": 3,
+    "busy_ratio_threshold": 0.8,
+    "realtime_factor_threshold": 0.9
+  }
+}
