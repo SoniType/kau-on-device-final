@@ -5,7 +5,7 @@
   "audio": {
     "device": "hw:2,0",
     "window_ms": 1000,
-    "hop_ms": 50,
+    "hop_ms": 10,
     "source_rate": 48000,
     "target_rate": 16000,
     "prefer_mmap": true

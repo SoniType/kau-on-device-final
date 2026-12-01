@@ -285,8 +285,8 @@ void validate_config(const AppConfig& config) {
     if (config.model_path.empty()) {
         throw std::invalid_argument("model path is empty");
     }
-    if (config.hop_ms < 10 || config.hop_ms > 1000) {
-        throw std::invalid_argument("hop_ms must be between 10 and 1000");
+    if (config.hop_ms < 1 || config.hop_ms > 1000) {
+        throw std::invalid_argument("hop_ms must be between 1 and 1000");
     }
     if (config.slot_count < 4 || config.slot_count > 64) {
         throw std::invalid_argument("slot_count must be between 4 and 64");

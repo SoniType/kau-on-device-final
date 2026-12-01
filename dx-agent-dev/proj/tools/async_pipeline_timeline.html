@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Async pipeline timeline · hop 1 ms</title>
+  <style>
+    :root {
+      --bg: #f4f4f1;
+      --fg: #1c1c1a;
+      --muted: #5c5c56;
+      --line: #d4d4cc;
+      --pre: #c45c26;
+      --wait: #2f6fed;
+      --infer: #6b4de6;
+      --other: #2f8f5b;
+      --hop: #9a9a90;
+      --row: #fafaf7;
+      --warn: #a33b2b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 24px;
+      font: 15px/1.45 "IBM Plex Sans", "Noto Sans KR", sans-serif;
+      color: var(--fg);
+      background: var(--bg);
+    }
+    h1 {
+      margin: 0 0 4px;
+      font-size: 1.35rem;
+      font-weight: 600;
+    }
+    .sub {
+      margin: 0 0 16px;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    .source {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px 16px;
+      margin-bottom: 16px;
+      font-size: 0.9rem;
+    }
+    .source h2 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+    .source table {
+      width: 100%;
+      border-collapse: collapse;
+      font-variant-numeric: tabular-nums;
+    }
+    .source th, .source td {
+      text-align: left;
+      padding: 4px 8px 4px 0;
+      border-bottom: 1px solid var(--line);
+      vertical-align: top;
+    }
+    .source th { color: var(--muted); font-weight: 500; width: 28%; }
+    .source code {
+      font-family: "IBM Plex Mono", ui-monospace, monospace;
+      font-size: 0.86em;
+    }
+    .callout {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border: 1px solid #e2c4be;
+      background: #fff7f5;
+      border-radius: 6px;
+      color: var(--warn);
+      font-size: 0.88rem;
+    }
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .stat {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .stat .label {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-bottom: 4px;
+    }
+    .stat .value {
+      font-size: 1.2rem;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .stat .tag {
+      margin-top: 4px;
+      font-size: 0.75rem;
+      color: var(--muted);
+    }
+    .panel {
+      background: #fff;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 16px;
+      overflow-x: auto;
+    }
+    svg { width: 100%; min-width: 720px; height: auto; display: block; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 18px;
+      margin-top: 14px;
+      font-size: 0.88rem;
+    }
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .swatch {
+      width: 12px;
+      height: 12px;
+      border-radius: 2px;
+      display: inline-block;
+    }
+    .note {
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 0.85rem;
+    }
+    #tip {
+      position: fixed;
+      display: none;
+      pointer-events: none;
+      z-index: 10;
+      background: #1c1c1a;
+      color: #fff;
+      padding: 8px 10px;
+      border-radius: 6px;
+      font-size: 0.82rem;
+      max-width: 300px;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.2);
+    }
+    @media (max-width: 720px) {
+      .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      body { padding: 16px; }
+    }
+  </style>
+</head>
+<body>
+  <h1>Async pipeline timeline · hop 1 ms</h1>
+  <p class="sub">
+    이번 파일은 <code>tools/timeline_hop1.jsonl</code> 한 번의 hop=1 ms WAV 실행만 사용합니다.
+  </p>
+
+  <section class="source" aria-label="Data provenance">
+    <h2>데이터 출처</h2>
+    <table>
+      <tr>
+        <th>실행</th>
+        <td>
+          <code>./run.sh bounded --wav sample/synthetic_tone.wav --hop-ms 1 --no-hid --dev-mode --telemetry-jsonl tools/timeline_hop1.jsonl</code>
+        </td>
+      </tr>
+      <tr>
+        <th>코드 변경</th>
+        <td>
+          기존 검증이 hop ≥ 10만 허용해서, 측정을 위해
+          <code>app_config.cpp</code>의 하한을 1 ms로 낮춘 뒤 재빌드함.
+        </td>
+      </tr>
+      <tr>
+        <th>원본 파일</th>
+        <td>
+          <code>tools/timeline_hop1.jsonl</code>,
+          <code>tools/timeline_hop1.out</code> (seq=1…2001)
+        </td>
+      </tr>
+      <tr>
+        <th>측정값</th>
+        <td>
+          <code>npu.latency_mean_us</code> = 1082.0930232558135<br />
+          <code>npu.inference_mean_us</code> = 538.6899224806201<br />
+          <code>npu.queue_wait_mean_us</code> = 219.94573643410857<br />
+          <code>throughput.target_windows_s</code> = 1000 → hop 1 ms<br />
+          <code>throughput.completed_windows_s</code> = 2576.918675263241<br />
+          sample 시점 completed=129 / generated=136 / dropped=0
+        </td>
+      </tr>
+      <tr>
+        <th>추정값</th>
+        <td>
+          preprocess ≈ 1000 / 2576.918675263241 = <strong>0.388 ms</strong><br />
+          NPU other = latency − queue_wait − inference = <strong>0.323 ms</strong>
+        </td>
+      </tr>
+      <tr>
+        <th>스케줄</th>
+        <td>
+          행 시작 = <code>i × 1 ms</code> (hop 정렬 모델).
+          JSONL에 per-window timestamp는 없음.
+        </td>
+      </tr>
+    </table>
+    <div class="callout">
+      preprocess(0.39 ms) + NPU latency(1.08 ms) ≈ 1.47 ms &gt; hop 1 ms.
+      실시간 마이크 경로에서는 hop을 따라가지 못하고 drop이 나기 쉬운 구간입니다.
+      이번 WAV 측정은 free slot을 기다리므로 dropped=0이었습니다.
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="stat">
+      <div class="label">NPU latency</div>
+      <div class="value">1.08 ms</div>
+      <div class="tag">measured · latency_mean_us</div>
+    </div>
+    <div class="stat">
+      <div class="label">NPU inference</div>
+      <div class="value">0.54 ms</div>
+      <div class="tag">measured · inference_mean_us</div>
+    </div>
+    <div class="stat">
+      <div class="label">NPU queue wait</div>
+      <div class="value">0.22 ms</div>
+      <div class="tag">measured · queue_wait_mean_us</div>
+    </div>
+    <div class="stat">
+      <div class="label">Preprocess</div>
+      <div class="value">0.39 ms</div>
+      <div class="tag">estimated · 1000/rate</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <svg id="chart" viewBox="0 0 960 1200" role="img"
+         aria-label="Multi-window Gantt from timeline_hop1.jsonl with hop 1 ms">
+      <g id="grid"></g>
+      <g id="hops"></g>
+      <g id="bars"></g>
+      <g id="labels"></g>
+      <g id="axes"></g>
+    </svg>
+    <div class="legend">
+      <span><i class="swatch" style="background:var(--pre)"></i>Preprocess (est.)</span>
+      <span><i class="swatch" style="background:var(--wait)"></i>NPU queue wait</span>
+      <span><i class="swatch" style="background:var(--infer)"></i>NPU inference</span>
+      <span><i class="swatch" style="background:var(--other)"></i>NPU other</span>
+    </div>
+    <p class="note">
+      표시 행: W0–W39 (실행은 2001 window). hop 점선 1 ms, 라벨은 5 ms마다.
+      서비스 시간이 hop보다 길어 행마다 막대가 다음 hop을 넘깁니다.
+    </p>
+  </div>
+  <div id="tip"></div>
+
+  <script>
+(() => {
+  // From tools/timeline_hop1.jsonl first sample (hop-ms 1 WAV run).
+  const DATA = {
+    source: "tools/timeline_hop1.jsonl",
+    hopMs: 1,
+    targetWindowsS: 1000,
+    completedWindowsS: 2576.918675263241,
+    latencyUs: 1082.0930232558135,
+    inferenceUs: 538.6899224806201,
+    queueWaitUs: 219.94573643410857,
+    completedTotalAtSample: 129,
+    windowsInOutLog: 2001,
+  };
+
+  const hopMs = DATA.hopMs;
+  const preprocessMs = 1000 / DATA.completedWindowsS;
+  const npuWaitMs = DATA.queueWaitUs / 1000;
+  const npuInferMs = DATA.inferenceUs / 1000;
+  const npuLatencyMs = DATA.latencyUs / 1000;
+  const npuOtherMs = Math.max(0, npuLatencyMs - npuWaitMs - npuInferMs);
+  const windowCount = 40;
+
+  const segments = [];
+  for (let i = 0; i < windowCount; i++) {
+    const start = i * hopMs;
+    const preEnd = start + preprocessMs;
+    const wait0 = preEnd;
+    const wait1 = wait0 + npuWaitMs;
+    const infer1 = wait1 + npuInferMs;
+    const other1 = wait0 + npuLatencyMs;
+    segments.push(
+      {
+        window: i, x0: start, x1: preEnd, ms: preprocessMs,
+        color: "var(--pre)", stage: "preprocess", kind: "estimated",
+      },
+      {
+        window: i, x0: wait0, x1: wait1, ms: npuWaitMs,
+        color: "var(--wait)", stage: "NPU queue wait", kind: "measured",
+      },
+      {
+        window: i, x0: wait1, x1: infer1, ms: npuInferMs,
+        color: "var(--infer)", stage: "NPU inference", kind: "measured",
+      },
+      {
+        window: i, x0: infer1, x1: other1, ms: npuOtherMs,
+        color: "var(--other)", stage: "NPU other", kind: "derived",
+      }
+    );
+  }
+
+  const xMax =
+    Math.max(
+      (windowCount - 1) * hopMs + preprocessMs + npuLatencyMs,
+      Math.max(...segments.map((s) => s.x1))
+    ) * 1.03;
+
+  const margin = { top: 28, right: 20, bottom: 44, left: 56 };
+  const width = 960;
+  const rowH = 22;
+  const plotH = windowCount * rowH;
+  const height = margin.top + plotH + margin.bottom;
+  const plotW = width - margin.left - margin.right;
+  const x = (ms) => margin.left + (ms / xMax) * plotW;
+  const yRow = (i) => margin.top + i * rowH;
+  const fmt = (v) => v.toFixed(2);
+
+  const svg = document.getElementById("chart");
+  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+  const grid = document.getElementById("grid");
+  const hops = document.getElementById("hops");
+  const bars = document.getElementById("bars");
+  const labels = document.getElementById("labels");
+  const axes = document.getElementById("axes");
+  const tip = document.getElementById("tip");
+
+  function el(name, attrs, parent) {
+    const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    parent.appendChild(node);
+    return node;
+  }
+
+  for (let i = 0; i < windowCount; i++) {
+    if (i % 2 === 0) {
+      el("rect", {
+        x: margin.left,
+        y: yRow(i),
+        width: plotW,
+        height: rowH,
+        fill: "var(--row)",
+      }, grid);
+    }
+  }
+
+  for (let hop = hopMs; hop < xMax; hop += hopMs) {
+    const major = hop % 5 === 0;
+    el("line", {
+      x1: x(hop), y1: margin.top,
+      x2: x(hop), y2: margin.top + plotH,
+      stroke: "var(--hop)", "stroke-width": "1",
+      "stroke-dasharray": major ? "5 3" : "1 3",
+      opacity: major ? "0.85" : "0.28",
+    }, hops);
+    if (major) {
+      el("text", {
+        x: x(hop), y: margin.top - 8,
+        fill: "#777", "font-size": "11", "text-anchor": "middle",
+      }, hops).textContent = `${hop}`;
+    }
+  }
+
+  el("line", {
+    x1: margin.left, y1: margin.top + plotH,
+    x2: margin.left + plotW, y2: margin.top + plotH,
+    stroke: "#bbb", "stroke-width": "1",
+  }, axes);
+  el("line", {
+    x1: margin.left, y1: margin.top,
+    x2: margin.left, y2: margin.top + plotH,
+    stroke: "#bbb", "stroke-width": "1",
+  }, axes);
+
+  const tickCount = 8;
+  for (let i = 0; i <= tickCount; i++) {
+    const ms = (xMax * i) / tickCount;
+    const px = x(ms);
+    el("line", {
+      x1: px, y1: margin.top + plotH,
+      x2: px, y2: margin.top + plotH + 6,
+      stroke: "#999", "stroke-width": "1",
+    }, axes);
+    el("text", {
+      x: px, y: margin.top + plotH + 22,
+      fill: "#666", "font-size": "12", "text-anchor": "middle",
+    }, axes).textContent = fmt(ms);
+  }
+  el("text", {
+    x: margin.left + plotW / 2, y: height - 6,
+    fill: "#555", "font-size": "12", "text-anchor": "middle",
+  }, axes).textContent = "time (ms)";
+
+  for (let i = 0; i < windowCount; i++) {
+    el("text", {
+      x: margin.left - 10,
+      y: yRow(i) + rowH / 2 + 4,
+      fill: "#333", "font-size": "11", "text-anchor": "end",
+      "font-variant-numeric": "tabular-nums",
+    }, labels).textContent = `W${i}`;
+  }
+
+  const barH = rowH * 0.55;
+  segments.forEach((seg) => {
+    const y = yRow(seg.window) + (rowH - barH) / 2;
+    const x0 = x(seg.x0);
+    const w = Math.max(1.2, x(seg.x1) - x0);
+    const rect = el("rect", {
+      x: x0, y, width: w, height: barH,
+      fill: seg.color, rx: "2",
+      style: "cursor:pointer",
+    }, bars);
+    const text = `W${seg.window} ${seg.stage} · ${fmt(seg.ms)} ms (${seg.kind})`;
+    rect.addEventListener("pointerenter", (ev) => {
+      tip.style.display = "block";
+      tip.textContent = text;
+      tip.style.left = `${ev.clientX + 12}px`;
+      tip.style.top = `${ev.clientY + 12}px`;
+    });
+    rect.addEventListener("pointermove", (ev) => {
+      tip.style.left = `${ev.clientX + 12}px`;
+      tip.style.top = `${ev.clientY + 12}px`;
+    });
+    rect.addEventListener("pointerleave", () => {
+      tip.style.display = "none";
+    });
+  });
+})();
+  </script>
+</body>
+</html>
