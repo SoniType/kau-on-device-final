@@ -1,11 +1,11 @@
 {
   "model": {
-    "path": "models/resnet18_v1.dxnn"
+    "path": "models/mobilenet_v2_v5.dxnn"
   },
   "audio": {
     "device": "hw:2,0",
     "window_ms": 1000,
-    "hop_ms": 10,
+    "hop_ms": 1,
     "source_rate": 48000,
     "target_rate": 16000,
     "prefer_mmap": true
@@ -16,14 +16,14 @@
     "max_inflight": 4
   },
   "decision": {
-    "consecutive_count": 3,
+    "consecutive_count": 2,
     "cooldown_ms": 1500,
     "thresholds": {
-      "whistle_up": 0.5,
-      "whistle_down": 0.5,
-      "tongue_click2": 0.5,
-      "shh": 0.5,
-      "clap2": 0.5,
+      "whistle_up": 0.7,
+      "whistle_down": 0.7,
+      "tongue_click2": 0.7,
+      "shh": 0.7,
+      "clap2": 0.7,
       "speech": 1.0,
       "background": 1.0
     }
@@ -70,6 +70,7 @@
     "enabled": true,
     "interval_ms": 1000,
     "jsonl": "telemetry.jsonl",
+    "trace_jsonl": "trace_mob.jsonl",
     "power_sysfs_path": "",
     "bottleneck_confirmation_intervals": 3,
     "busy_ratio_threshold": 0.8,

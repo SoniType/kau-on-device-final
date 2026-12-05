@@ -20,8 +20,14 @@ struct alignas(64) InferenceSlot {
     SteadyTime preprocess_enqueued_at{};
     SteadyTime preprocess_started_at{};
     SteadyTime preprocess_finished_at{};
+    SteadyTime npu_dequeued_at{};
     SteadyTime npu_submitted_at{};
+    SteadyTime npu_callback_at{};
     SteadyTime npu_completed_at{};
+    SteadyTime output_started_at{};
+    SteadyTime decision_finished_at{};
+    std::uint64_t preprocess_cpu_ns = 0;
+    std::uint64_t callback_cpu_ns = 0;
     std::array<float, FeatureExtractor::kAudioSamples> pcm{};
     alignas(64)
         std::array<std::uint8_t, FeatureExtractor::kTensorBytes> tensor{};
@@ -51,6 +57,9 @@ struct PipelineCounters {
 };
 
 inline std::uint64_t duration_ns(SteadyTime begin, SteadyTime end) {
+    if (end <= begin) {
+        return 0U;
+    }
     return static_cast<std::uint64_t>(
         std::chrono::duration_cast<std::chrono::nanoseconds>(end - begin)
             .count());

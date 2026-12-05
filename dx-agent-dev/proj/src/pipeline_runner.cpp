@@ -5,6 +5,7 @@
 #include "bounded_slot_queue.hpp"
 #include "decision_fsm.hpp"
 #include "feature_extractor.hpp"
+#include "latency_stats.hpp"
 #include "pipeline_types.hpp"
 #include "spsc_slot_ring.hpp"
 #include "telemetry_logger.hpp"
@@ -177,6 +178,9 @@ struct PipelineRunner::Impl {
     std::unique_ptr<AsyncInference> inference;
     std::unique_ptr<HidOutput> hid;
     std::uint32_t next_hid_sequence = 1;
+    SteadyTime run_started_at{};
+    PipelineLatencyTracker latency_tracker;
+    std::unique_ptr<WindowTraceWriter> trace_writer;
     std::unique_ptr<TelemetryLogger> telemetry;
     std::atomic<bool> stop_requested{false};
     std::mutex error_mutex;
@@ -226,10 +230,12 @@ struct PipelineRunner::Impl {
             telemetry.reset(new TelemetryLogger(
                 config.telemetry_interval_ms,
                 config.hop_ms,
+                config.max_inflight,
                 config.telemetry_jsonl,
                 queue_mode_name(mode),
                 config.power_sysfs_path,
                 counters,
+                latency_tracker,
                 [this] {
                     RuntimeView view;
                     view.preprocess_queue_depth = capture_queue->size();
@@ -241,6 +247,14 @@ struct PipelineRunner::Impl {
                         inference->queue_wait_mean_us();
                     return view;
                 }));
+        }
+        if (!config.trace_jsonl.empty()) {
+            trace_writer.reset(new WindowTraceWriter(
+                config.trace_jsonl,
+                queue_mode_name(mode),
+                config.hop_ms,
+                config.model_path,
+                counters));
         }
     }
 
@@ -292,6 +306,39 @@ struct PipelineRunner::Impl {
             window + FeatureExtractor::kAudioSamples,
             slot.pcm.begin());
         slot.preprocess_enqueued_at = std::chrono::steady_clock::now();
+        latency_tracker.record(
+            LatencyStage::kCaptureCopy,
+            duration_ns(slot.captured_at, slot.preprocess_enqueued_at));
+        if (!capture_queue->try_push(slot_id)) {
+            free_slots->try_push(slot_id);
+            counters.dropped_windows.fetch_add(
+                1U, std::memory_order_relaxed);
+            return false;
+        }
+        counters.generated_windows.fetch_add(
+            1U, std::memory_order_relaxed);
+        return true;
+    }
+
+    bool emit_ring_window(
+        const std::array<float, FeatureExtractor::kAudioSamples>& ring,
+        std::size_t write_position,
+        std::uint64_t sequence,
+        bool realtime) {
+        std::uint16_t slot_id = 0;
+        if (!acquire_free_slot(slot_id, realtime)) {
+            counters.dropped_windows.fetch_add(
+                1U, std::memory_order_relaxed);
+            return false;
+        }
+        InferenceSlot& slot = *slots[slot_id];
+        slot.sequence = sequence;
+        slot.captured_at = std::chrono::steady_clock::now();
+        copy_ring_window(ring, write_position, slot.pcm);
+        slot.preprocess_enqueued_at = std::chrono::steady_clock::now();
+        latency_tracker.record(
+            LatencyStage::kCaptureCopy,
+            duration_ns(slot.captured_at, slot.preprocess_enqueued_at));
         if (!capture_queue->try_push(slot_id)) {
             free_slots->try_push(slot_id);
             counters.dropped_windows.fetch_add(
@@ -348,7 +395,6 @@ struct PipelineRunner::Impl {
                   << (capture.using_mmap() ? " (MMAP)\n" : " (readi)\n");
 
         std::array<float, FeatureExtractor::kAudioSamples> ring{};
-        std::array<float, FeatureExtractor::kAudioSamples> snapshot{};
         std::vector<float> block(audio_config.period_frames / 3U + 3U);
         std::size_t write_position = 0;
         std::uint64_t samples_seen = 0;
@@ -375,8 +421,7 @@ struct PipelineRunner::Impl {
                 ++since_window;
                 if (samples_seen >= FeatureExtractor::kAudioSamples &&
                     since_window >= hop) {
-                    copy_ring_window(ring, write_position, snapshot);
-                    emit_window(snapshot.data(), sequence++, true);
+                    emit_ring_window(ring, write_position, sequence++, true);
                     since_window = 0;
                 }
             }
@@ -411,14 +456,37 @@ struct PipelineRunner::Impl {
                 InferenceSlot& slot = *slots[slot_id];
                 slot.preprocess_started_at =
                     std::chrono::steady_clock::now();
+                const std::uint64_t cpu_start_ns = thread_cpu_now_ns();
                 extractor.process(slot.pcm.data(), slot.tensor.data());
+                const std::uint64_t cpu_end_ns = thread_cpu_now_ns();
                 slot.preprocess_finished_at =
                     std::chrono::steady_clock::now();
-                counters.preprocess_busy_ns.fetch_add(
+
+                const std::uint64_t wall_ns = duration_ns(
+                    slot.preprocess_started_at,
+                    slot.preprocess_finished_at);
+                const std::uint64_t cpu_ns =
+                    cpu_end_ns >= cpu_start_ns
+                        ? cpu_end_ns - cpu_start_ns
+                        : 0U;
+                const std::uint64_t sched_ns =
+                    wall_ns > cpu_ns ? wall_ns - cpu_ns : 0U;
+                slot.preprocess_cpu_ns = cpu_ns;
+
+                latency_tracker.record(
+                    LatencyStage::kCaptureQueueWait,
                     duration_ns(
-                        slot.preprocess_started_at,
-                        slot.preprocess_finished_at),
-                    std::memory_order_relaxed);
+                        slot.preprocess_enqueued_at,
+                        slot.preprocess_started_at));
+                latency_tracker.record(
+                    LatencyStage::kPreprocessWall, wall_ns);
+                latency_tracker.record(
+                    LatencyStage::kPreprocessCpu, cpu_ns);
+                latency_tracker.record(
+                    LatencyStage::kPreprocessSchedWait, sched_ns);
+
+                counters.preprocess_busy_ns.fetch_add(
+                    wall_ns, std::memory_order_relaxed);
                 counters.preprocessed_windows.fetch_add(
                     1U, std::memory_order_relaxed);
                 if (!npu_queue->try_push(slot_id)) {
@@ -444,6 +512,12 @@ struct PipelineRunner::Impl {
                     }
                     continue;
                 }
+                InferenceSlot& slot = *slots[slot_id];
+                slot.npu_dequeued_at = std::chrono::steady_clock::now();
+                latency_tracker.record(
+                    LatencyStage::kNpuQueueWait,
+                    duration_ns(
+                        slot.preprocess_finished_at, slot.npu_dequeued_at));
                 while (
                     counters.inflight_current.load(
                         std::memory_order_relaxed) >=
@@ -452,7 +526,10 @@ struct PipelineRunner::Impl {
                     std::this_thread::sleep_for(
                         std::chrono::microseconds(50));
                 }
-                inference->submit(*slots[slot_id]);
+                inference->submit(slot);
+                latency_tracker.record(
+                    LatencyStage::kNpuThrottleWait,
+                    duration_ns(slot.npu_dequeued_at, slot.npu_submitted_at));
             }
             if (!inference->wait_for_idle(std::chrono::seconds(10))) {
                 throw std::runtime_error(
@@ -471,6 +548,7 @@ struct PipelineRunner::Impl {
         std::uint16_t slot_id,
         DecisionFsm& decision_fsm) {
         InferenceSlot& slot = *slots[slot_id];
+        slot.output_started_at = std::chrono::steady_clock::now();
         counters.decision_results.fetch_add(
             1U, std::memory_order_relaxed);
         const int class_id = slot.predicted_class;
@@ -478,14 +556,62 @@ struct PipelineRunner::Impl {
             class_id >= 0 && class_id < kClassCount
                 ? kClassNames[static_cast<std::size_t>(class_id)]
                 : "invalid";
-        std::cout << "seq=" << slot.sequence << " class=" << class_name
-                  << " confidence=" << slot.confidence << "\n";
 
         const DecisionResult decision = decision_fsm.update(
             slot.sequence,
             class_id,
             slot.confidence,
             slot.npu_completed_at);
+        slot.decision_finished_at = std::chrono::steady_clock::now();
+
+        latency_tracker.record(
+            LatencyStage::kNpuRoundtripWall,
+            duration_ns(slot.npu_submitted_at, slot.npu_callback_at));
+        latency_tracker.record(
+            LatencyStage::kCallbackCpu, slot.callback_cpu_ns);
+        latency_tracker.record(
+            LatencyStage::kCompletionWait,
+            duration_ns(slot.npu_completed_at, slot.output_started_at));
+        latency_tracker.record(
+            LatencyStage::kDecisionCpu,
+            duration_ns(slot.output_started_at, slot.decision_finished_at));
+        latency_tracker.record(
+            LatencyStage::kE2eDecision,
+            duration_ns(slot.captured_at, slot.decision_finished_at));
+
+        if (trace_writer != nullptr && trace_writer->enabled()) {
+            WindowTraceRecord trace;
+            trace.sequence = slot.sequence;
+            trace.slot_id = slot.slot_id;
+            trace.predicted_class = slot.predicted_class;
+            trace.confidence = slot.confidence;
+            trace.t_capture_ns = duration_ns(run_started_at, slot.captured_at);
+            trace.t_pre_enq_ns =
+                duration_ns(run_started_at, slot.preprocess_enqueued_at);
+            trace.t_pre_start_ns =
+                duration_ns(run_started_at, slot.preprocess_started_at);
+            trace.t_pre_end_ns =
+                duration_ns(run_started_at, slot.preprocess_finished_at);
+            trace.t_npu_deq_ns =
+                duration_ns(run_started_at, slot.npu_dequeued_at);
+            trace.t_npu_sub_ns =
+                duration_ns(run_started_at, slot.npu_submitted_at);
+            trace.t_npu_cb_ns =
+                duration_ns(run_started_at, slot.npu_callback_at);
+            trace.t_cb_end_ns =
+                duration_ns(run_started_at, slot.npu_completed_at);
+            trace.t_out_start_ns =
+                duration_ns(run_started_at, slot.output_started_at);
+            trace.t_dec_end_ns =
+                duration_ns(run_started_at, slot.decision_finished_at);
+            trace.preprocess_cpu_ns = slot.preprocess_cpu_ns;
+            trace.callback_cpu_ns = slot.callback_cpu_ns;
+            trace_writer->push(trace);
+        }
+
+        std::cout << "seq=" << slot.sequence << " class=" << class_name
+                  << " confidence=" << slot.confidence << "\n";
+
         if (decision.triggered) {
             const KeyMapping& mapping =
                 config.key_mappings[
@@ -498,9 +624,18 @@ struct PipelineRunner::Impl {
                 command.modifier = step.modifier;
                 command.usage = step.usage;
                 command.hold_ms = step.hold_ms;
-                if (hid != nullptr && !hid->send(command)) {
-                    delivered = false;
-                    break;
+                if (hid != nullptr) {
+                    const SteadyTime hid_start =
+                        std::chrono::steady_clock::now();
+                    const bool ok = hid->send(command);
+                    latency_tracker.record(
+                        LatencyStage::kHidIo,
+                        duration_ns(
+                            hid_start, std::chrono::steady_clock::now()));
+                    if (!ok) {
+                        delivered = false;
+                        break;
+                    }
                 }
                 if (hid == nullptr) {
                     counters.hid_success.fetch_add(
@@ -572,6 +707,10 @@ struct PipelineRunner::Impl {
         g_signal_stop = 0;
         std::signal(SIGINT, signal_handler);
         std::signal(SIGTERM, signal_handler);
+        run_started_at = std::chrono::steady_clock::now();
+        if (trace_writer != nullptr) {
+            trace_writer->start();
+        }
         if (telemetry != nullptr) {
             telemetry->start();
         }
@@ -584,6 +723,9 @@ struct PipelineRunner::Impl {
         preprocess_thread.join();
         npu_thread.join();
         output_thread.join();
+        if (trace_writer != nullptr) {
+            trace_writer->stop();
+        }
         if (telemetry != nullptr) {
             telemetry->stop();
         }

@@ -9,6 +9,7 @@ data/
 *.pth
 *.onnx
 *.dxnn
+models/*
 
 # presentation
 발표/

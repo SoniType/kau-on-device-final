@@ -17,6 +17,18 @@ int main() {
     const double usage = audio_hid::cpu_usage_percent(cpu_a.total, cpu_b.total);
     assert(std::fabs(usage - 60.0) < 0.001);
 
+    assert(std::fabs(audio_hid::process_cpu_percent(50000000ULL, 100000000ULL) - 50.0) < 0.001);
+    assert(audio_hid::process_cpu_percent(50000000ULL, 0ULL) == 0.0);
+
+    audio_hid::TelemetryCollector collector;
+    volatile double burn = 0.0;
+    for (int i = 1; i < 400000; ++i) {
+        burn += std::sqrt(static_cast<double>(i));
+    }
+    (void)burn;
+    const auto first_sample = collector.sample();
+    assert(first_sample.process_cpu_percent > 0.0);
+
     const std::string status =
         "Name:\trecognize\n"
         "VmRSS:\t   12345 kB\n"

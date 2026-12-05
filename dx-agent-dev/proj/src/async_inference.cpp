@@ -47,33 +47,36 @@ struct AsyncInference::Impl {
                 throw std::runtime_error("DXRT callback output is invalid");
             }
             auto* slot = static_cast<InferenceSlot*>(user_argument);
+            const SteadyTime callback_entered =
+                std::chrono::steady_clock::now();
+            slot->npu_callback_at = callback_entered;
             const auto* logits =
                 static_cast<const float*>(outputs[0]->data());
             std::memcpy(
                 slot->logits.data(), logits,
                 slot->logits.size() * sizeof(float));
 
-            const float maximum = *std::max_element(
-                slot->logits.begin(), slot->logits.end());
+            float maximum = slot->logits[0];
+            std::size_t best_index = 0U;
+            for (std::size_t i = 1U; i < slot->logits.size(); ++i) {
+                if (slot->logits[i] > maximum) {
+                    maximum = slot->logits[i];
+                    best_index = i;
+                }
+            }
             float sum = 0.0F;
             std::array<float, 7> exponentials{};
             for (std::size_t i = 0; i < slot->logits.size(); ++i) {
                 exponentials[i] = std::exp(slot->logits[i] - maximum);
                 sum += exponentials[i];
             }
-            slot->predicted_class = static_cast<int>(
-                std::distance(
-                    slot->logits.begin(),
-                    std::max_element(
-                        slot->logits.begin(), slot->logits.end())));
-            slot->confidence =
-                exponentials[static_cast<std::size_t>(
-                    slot->predicted_class)] /
-                sum;
+            slot->predicted_class = static_cast<int>(best_index);
+            slot->confidence = exponentials[best_index] / sum;
             slot->npu_completed_at = std::chrono::steady_clock::now();
+            slot->callback_cpu_ns =
+                duration_ns(callback_entered, slot->npu_completed_at);
             counters.npu_wait_ns.fetch_add(
-                duration_ns(
-                    slot->npu_submitted_at, slot->npu_completed_at),
+                duration_ns(slot->npu_submitted_at, callback_entered),
                 std::memory_order_relaxed);
             counters.npu_completed.fetch_add(1U, std::memory_order_relaxed);
 

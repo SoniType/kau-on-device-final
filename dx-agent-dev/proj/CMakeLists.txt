@@ -24,6 +24,7 @@ set(AUDIO_HID_SOURCES
     src/decision_fsm.cpp
     src/feature_extractor.cpp
     src/hid_protocol.cpp
+    src/latency_stats.cpp
     src/pipeline_runner.cpp
     src/power_sensor.cpp
     src/telemetry_collector.cpp
@@ -93,14 +94,27 @@ if(AUDIO_HID_BUILD_TESTS)
     add_executable(
         test_telemetry
         tests/test_telemetry.cpp
+        src/latency_stats.cpp
         src/power_sensor.cpp
         src/telemetry_collector.cpp)
-    target_include_directories(test_telemetry PRIVATE include)
+    target_include_directories(
+        test_telemetry PRIVATE include third_party)
     target_compile_options(
         test_telemetry PRIVATE -Wall -Wextra -Werror -UNDEBUG)
     target_link_libraries(
         test_telemetry PRIVATE ${DXRT_LIBRARY} Threads::Threads)
     add_test(NAME telemetry COMMAND test_telemetry)
+
+    add_executable(
+        test_latency_stats
+        tests/test_latency_stats.cpp
+        src/latency_stats.cpp)
+    target_include_directories(
+        test_latency_stats PRIVATE include third_party)
+    target_compile_options(
+        test_latency_stats PRIVATE -Wall -Wextra -Werror -UNDEBUG)
+    target_link_libraries(test_latency_stats PRIVATE Threads::Threads)
+    add_test(NAME latency_stats COMMAND test_latency_stats)
 
     add_executable(test_network_hid tests/test_network_hid.cpp src/network_hid_client.cpp)
     target_include_directories(test_network_hid PRIVATE include)

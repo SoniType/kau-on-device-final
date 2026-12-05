@@ -191,6 +191,7 @@ struct FeatureExtractor::Impl {
         if (fft_plan == nullptr) {
             throw std::runtime_error("failed to create FFTW plan");
         }
+        (void)tables();
     }
 
     ~Impl() {

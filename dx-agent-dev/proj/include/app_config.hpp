@@ -33,6 +33,7 @@ struct AppConfig {
     bool developer_mode = false;
     int telemetry_interval_ms = 1000;
     std::string telemetry_jsonl = "telemetry.jsonl";
+    std::string trace_jsonl;
     std::string power_sysfs_path;
     bool hid_enabled = true;
     std::string hid_transport = "network";

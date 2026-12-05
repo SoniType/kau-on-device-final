@@ -1,6 +1,7 @@
 #pragma once
 
 #include "bottleneck_analyzer.hpp"
+#include "latency_stats.hpp"
 #include "pipeline_types.hpp"
 #include "telemetry_collector.hpp"
 
@@ -28,10 +29,12 @@ public:
     TelemetryLogger(
         int interval_ms,
         int hop_ms,
+        int max_inflight,
         std::string jsonl_path,
         std::string pipeline_mode,
         std::string power_sysfs_path,
         PipelineCounters& counters,
+        PipelineLatencyTracker& latency_tracker,
         RuntimeProvider runtime_provider);
     ~TelemetryLogger();
 

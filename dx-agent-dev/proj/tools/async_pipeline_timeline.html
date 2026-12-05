@@ -3,20 +3,23 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Async pipeline timeline · hop 1 ms</title>
+  <title>Async pipeline timeline · measured trace</title>
   <style>
     :root {
       --bg: #f4f4f1;
       --fg: #1c1c1a;
       --muted: #5c5c56;
       --line: #d4d4cc;
-      --pre: #c45c26;
-      --wait: #2f6fed;
-      --infer: #6b4de6;
-      --other: #2f8f5b;
-      --hop: #9a9a90;
+      --cap: #5e7a8c;
+      --qcap: #b7c6d1;
+      --pre-cpu: #c45c26;
+      --pre-sched: #efb15c;
+      --qnpu: #89aee8;
+      --npu: #2f6fed;
+      --cb: #6b4de6;
+      --qcomp: #b4a7eb;
+      --dec: #2f8f5b;
       --row: #fafaf7;
-      --warn: #a33b2b;
     }
     * { box-sizing: border-box; }
     body {
@@ -36,47 +39,34 @@
       color: var(--muted);
       font-size: 0.92rem;
     }
-    .source {
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 12px 18px;
       background: #fff;
       border: 1px solid var(--line);
       border-radius: 8px;
-      padding: 14px 16px;
+      padding: 12px 16px;
       margin-bottom: 16px;
       font-size: 0.9rem;
     }
-    .source h2 {
-      margin: 0 0 8px;
-      font-size: 1rem;
-      font-weight: 600;
+    .controls label {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
     }
-    .source table {
-      width: 100%;
-      border-collapse: collapse;
-      font-variant-numeric: tabular-nums;
-    }
-    .source th, .source td {
-      text-align: left;
-      padding: 4px 8px 4px 0;
-      border-bottom: 1px solid var(--line);
-      vertical-align: top;
-    }
-    .source th { color: var(--muted); font-weight: 500; width: 28%; }
-    .source code {
+    .controls code {
       font-family: "IBM Plex Mono", ui-monospace, monospace;
-      font-size: 0.86em;
+      font-size: 0.85em;
     }
-    .callout {
-      margin-top: 10px;
-      padding: 10px 12px;
-      border: 1px solid #e2c4be;
-      background: #fff7f5;
-      border-radius: 6px;
-      color: var(--warn);
-      font-size: 0.88rem;
+    .drop-active {
+      border-color: var(--npu);
+      background: #f2f7ff;
     }
     .stats {
       display: grid;
-      grid-template-columns: repeat(4, minmax(0, 1fr));
+      grid-template-columns: repeat(5, minmax(0, 1fr));
       gap: 12px;
       margin-bottom: 16px;
     }
@@ -92,7 +82,7 @@
       margin-bottom: 4px;
     }
     .stat .value {
-      font-size: 1.2rem;
+      font-size: 1.15rem;
       font-weight: 600;
       font-variant-numeric: tabular-nums;
     }
@@ -100,6 +90,7 @@
       margin-top: 4px;
       font-size: 0.75rem;
       color: var(--muted);
+      font-variant-numeric: tabular-nums;
     }
     .panel {
       background: #fff;
@@ -108,13 +99,13 @@
       padding: 16px;
       overflow-x: auto;
     }
-    svg { width: 100%; min-width: 720px; height: auto; display: block; }
+    svg { width: 100%; min-width: 780px; height: auto; display: block; }
     .legend {
       display: flex;
       flex-wrap: wrap;
-      gap: 14px 18px;
+      gap: 12px 16px;
       margin-top: 14px;
-      font-size: 0.88rem;
+      font-size: 0.85rem;
     }
     .legend span {
       display: inline-flex;
@@ -128,7 +119,7 @@
       display: inline-block;
     }
     .note {
-      margin-top: 14px;
+      margin-top: 12px;
       color: var(--muted);
       font-size: 0.85rem;
     }
@@ -142,198 +133,95 @@
       padding: 8px 10px;
       border-radius: 6px;
       font-size: 0.82rem;
-      max-width: 300px;
+      max-width: 340px;
+      line-height: 1.4;
       box-shadow: 0 4px 16px rgba(0,0,0,0.2);
     }
-    @media (max-width: 720px) {
+    @media (max-width: 900px) {
       .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       body { padding: 16px; }
     }
   </style>
 </head>
 <body>
-  <h1>Async pipeline timeline · hop 1 ms</h1>
-  <p class="sub">
-    이번 파일은 <code>tools/timeline_hop1.jsonl</code> 한 번의 hop=1 ms WAV 실행만 사용합니다.
+  <h1>Async pipeline timeline · measured per-window trace</h1>
+  <p class="sub" id="subtitle">
+    실측 <code>--trace-jsonl</code> 타임스탬프 기반 스테이지별 CPU/큐/NPU 타임라인입니다.
   </p>
 
-  <section class="source" aria-label="Data provenance">
-    <h2>데이터 출처</h2>
-    <table>
-      <tr>
-        <th>실행</th>
-        <td>
-          <code>./run.sh bounded --wav sample/synthetic_tone.wav --hop-ms 1 --no-hid --dev-mode --telemetry-jsonl tools/timeline_hop1.jsonl</code>
-        </td>
-      </tr>
-      <tr>
-        <th>코드 변경</th>
-        <td>
-          기존 검증이 hop ≥ 10만 허용해서, 측정을 위해
-          <code>app_config.cpp</code>의 하한을 1 ms로 낮춘 뒤 재빌드함.
-        </td>
-      </tr>
-      <tr>
-        <th>원본 파일</th>
-        <td>
-          <code>tools/timeline_hop1.jsonl</code>,
-          <code>tools/timeline_hop1.out</code> (seq=1…2001)
-        </td>
-      </tr>
-      <tr>
-        <th>측정값</th>
-        <td>
-          <code>npu.latency_mean_us</code> = 1082.0930232558135<br />
-          <code>npu.inference_mean_us</code> = 538.6899224806201<br />
-          <code>npu.queue_wait_mean_us</code> = 219.94573643410857<br />
-          <code>throughput.target_windows_s</code> = 1000 → hop 1 ms<br />
-          <code>throughput.completed_windows_s</code> = 2576.918675263241<br />
-          sample 시점 completed=129 / generated=136 / dropped=0
-        </td>
-      </tr>
-      <tr>
-        <th>추정값</th>
-        <td>
-          preprocess ≈ 1000 / 2576.918675263241 = <strong>0.388 ms</strong><br />
-          NPU other = latency − queue_wait − inference = <strong>0.323 ms</strong>
-        </td>
-      </tr>
-      <tr>
-        <th>스케줄</th>
-        <td>
-          행 시작 = <code>i × 1 ms</code> (hop 정렬 모델).
-          JSONL에 per-window timestamp는 없음.
-        </td>
-      </tr>
-    </table>
-    <div class="callout">
-      preprocess(0.39 ms) + NPU latency(1.08 ms) ≈ 1.47 ms &gt; hop 1 ms.
-      실시간 마이크 경로에서는 hop을 따라가지 못하고 drop이 나기 쉬운 구간입니다.
-      이번 WAV 측정은 free slot을 기다리므로 dropped=0이었습니다.
-    </div>
+  <section class="controls" id="dropzone" aria-label="Trace loader and slice controls">
+    <label>
+      <strong>Trace JSONL 불러오기:</strong>
+      <input type="file" id="fileInput" accept=".jsonl,.json" />
+    </label>
+    <label>
+      <span>시작 window:</span>
+      <input type="range" id="offsetSlider" min="0" max="0" value="0" />
+      <code id="offsetLabel">0</code>
+    </label>
+    <span id="metaInfo" style="color: var(--muted);"></span>
   </section>
 
-  <div class="stats">
-    <div class="stat">
-      <div class="label">NPU latency</div>
-      <div class="value">1.08 ms</div>
-      <div class="tag">measured · latency_mean_us</div>
-    </div>
-    <div class="stat">
-      <div class="label">NPU inference</div>
-      <div class="value">0.54 ms</div>
-      <div class="tag">measured · inference_mean_us</div>
-    </div>
-    <div class="stat">
-      <div class="label">NPU queue wait</div>
-      <div class="value">0.22 ms</div>
-      <div class="tag">measured · queue_wait_mean_us</div>
-    </div>
-    <div class="stat">
-      <div class="label">Preprocess</div>
-      <div class="value">0.39 ms</div>
-      <div class="tag">estimated · 1000/rate</div>
-    </div>
-  </div>
+  <div class="stats" id="stats"></div>
 
   <div class="panel">
-    <svg id="chart" viewBox="0 0 960 1200" role="img"
-         aria-label="Multi-window Gantt from timeline_hop1.jsonl with hop 1 ms">
+    <svg id="chart" viewBox="0 0 980 960" role="img"
+         aria-label="Measured per-window async pipeline timeline">
       <g id="grid"></g>
-      <g id="hops"></g>
       <g id="bars"></g>
       <g id="labels"></g>
       <g id="axes"></g>
     </svg>
     <div class="legend">
-      <span><i class="swatch" style="background:var(--pre)"></i>Preprocess (est.)</span>
-      <span><i class="swatch" style="background:var(--wait)"></i>NPU queue wait</span>
-      <span><i class="swatch" style="background:var(--infer)"></i>NPU inference</span>
-      <span><i class="swatch" style="background:var(--other)"></i>NPU other</span>
+      <span><i class="swatch" style="background:var(--cap)"></i>Capture copy</span>
+      <span><i class="swatch" style="background:var(--qcap)"></i>Capture queue wait</span>
+      <span><i class="swatch" style="background:var(--pre-cpu)"></i>Preprocess CPU (THREAD_CPUTIME)</span>
+      <span><i class="swatch" style="background:var(--pre-sched)"></i>Preprocess sched wait</span>
+      <span><i class="swatch" style="background:var(--qnpu)"></i>NPU queue + throttle wait</span>
+      <span><i class="swatch" style="background:var(--npu)"></i>NPU roundtrip</span>
+      <span><i class="swatch" style="background:var(--cb)"></i>Callback CPU</span>
+      <span><i class="swatch" style="background:var(--qcomp)"></i>Completion wait</span>
+      <span><i class="swatch" style="background:var(--dec)"></i>Decision CPU</span>
     </div>
-    <p class="note">
-      표시 행: W0–W39 (실행은 2001 window). hop 점선 1 ms, 라벨은 5 ms마다.
-      서비스 시간이 hop보다 길어 행마다 막대가 다음 hop을 넘깁니다.
+    <p class="note" id="note">
+      기본 보기는 <code>--wav sample/synthetic_tone.wav --hop-ms 1 --trace-jsonl</code> 실측 초반 40개 window입니다. 다른 <code>--trace-jsonl</code> 파일을 선택하거나 드래그해 전체 구간을 탐색할 수 있습니다.
     </p>
   </div>
   <div id="tip"></div>
 
   <script>
 (() => {
-  // From tools/timeline_hop1.jsonl first sample (hop-ms 1 WAV run).
-  const DATA = {
-    source: "tools/timeline_hop1.jsonl",
-    hopMs: 1,
-    targetWindowsS: 1000,
-    completedWindowsS: 2576.918675263241,
-    latencyUs: 1082.0930232558135,
-    inferenceUs: 538.6899224806201,
-    queueWaitUs: 219.94573643410857,
-    completedTotalAtSample: 129,
-    windowsInOutLog: 2001,
-  };
+  const DEFAULT_TRACE = {"meta":{"hop_ms":1,"mode":"bounded","model":"/home/kau-2024128055/kau-on-device-final/dx-agent-dev/proj/models/mobilenet_v2_v5.dxnn","type":"trace_meta"},"windows":[{"callback_cpu_us":2.685,"class":6,"confidence":0.9072248935699463,"preprocess_cpu_us":393.074,"preprocess_sched_us":1.592,"preprocess_wall_us":394.666,"seq":1,"slot":0,"t_capture_us":557.499,"t_cb_end_us":2719.399,"t_dec_end_us":2755.51,"t_npu_cb_us":2716.714,"t_npu_deq_us":1464.866,"t_npu_sub_us":1467.051,"t_out_start_us":2754.992,"t_pre_end_us":1451.885,"t_pre_enq_us":567.388,"t_pre_start_us":1057.219,"type":"window"},{"callback_cpu_us":0.13,"class":6,"confidence":0.9075331091880798,"preprocess_cpu_us":364.148,"preprocess_sched_us":0.628,"preprocess_wall_us":364.776,"seq":2,"slot":1,"t_capture_us":568.999,"t_cb_end_us":2732.381,"t_dec_end_us":2797.936,"t_npu_cb_us":2732.251,"t_npu_deq_us":1830.624,"t_npu_sub_us":1832.309,"t_out_start_us":2797.528,"t_pre_end_us":1820.735,"t_pre_enq_us":575.369,"t_pre_start_us":1455.959,"type":"window"},{"callback_cpu_us":0.371,"class":6,"confidence":0.907685399055481,"preprocess_cpu_us":365.944,"preprocess_sched_us":0.555,"preprocess_wall_us":366.499,"seq":3,"slot":2,"t_capture_us":576.517,"t_cb_end_us":2982.269,"t_dec_end_us":2987.306,"t_npu_cb_us":2981.898,"t_npu_deq_us":2195.753,"t_npu_sub_us":2196.567,"t_out_start_us":2987.195,"t_pre_end_us":2189.012,"t_pre_enq_us":598.48,"t_pre_start_us":1822.513,"type":"window"},{"callback_cpu_us":0.407,"class":6,"confidence":0.9079890847206116,"preprocess_cpu_us":355.722,"preprocess_sched_us":0.536,"preprocess_wall_us":356.258,"seq":4,"slot":3,"t_capture_us":598.943,"t_cb_end_us":3569.989,"t_dec_end_us":3607.563,"t_npu_cb_us":3569.582,"t_npu_deq_us":2561.511,"t_npu_sub_us":2561.974,"t_out_start_us":3607.359,"t_pre_end_us":2546.974,"t_pre_enq_us":611.276,"t_pre_start_us":2190.716,"type":"window"},{"callback_cpu_us":0.241,"class":6,"confidence":0.9080951809883118,"preprocess_cpu_us":376.463,"preprocess_sched_us":59.406,"preprocess_wall_us":435.869,"seq":5,"slot":4,"t_capture_us":612.776,"t_cb_end_us":3749.729,"t_dec_end_us":3755.636,"t_npu_cb_us":3749.488,"t_npu_deq_us":2997.361,"t_npu_sub_us":2997.509,"t_out_start_us":3755.525,"t_pre_end_us":2988.324,"t_pre_enq_us":621.313,"t_pre_start_us":2552.455,"type":"window"},{"callback_cpu_us":0.278,"class":6,"confidence":0.9041827321052551,"preprocess_cpu_us":386.167,"preprocess_sched_us":0.832,"preprocess_wall_us":386.999,"seq":6,"slot":5,"t_capture_us":622.61,"t_cb_end_us":4226.394,"t_dec_end_us":4231.765,"t_npu_cb_us":4226.116,"t_npu_deq_us":3440.804,"t_npu_sub_us":3441.675,"t_out_start_us":4231.616,"t_pre_end_us":3430.082,"t_pre_enq_us":630.202,"t_pre_start_us":3043.083,"type":"window"},{"callback_cpu_us":0.352,"class":6,"confidence":0.9033971428871155,"preprocess_cpu_us":369.964,"preprocess_sched_us":74.09,"preprocess_wall_us":444.054,"seq":7,"slot":6,"t_capture_us":632.35,"t_cb_end_us":6376.61,"t_dec_end_us":6383.776,"t_npu_cb_us":6376.258,"t_npu_deq_us":3881.062,"t_npu_sub_us":3881.358,"t_out_start_us":6383.517,"t_pre_end_us":3875.673,"t_pre_enq_us":637.332,"t_pre_start_us":3431.619,"type":"window"},{"callback_cpu_us":0.296,"class":6,"confidence":0.9031072854995728,"preprocess_cpu_us":354.13,"preprocess_sched_us":0.573,"preprocess_wall_us":354.703,"seq":8,"slot":7,"t_capture_us":638.239,"t_cb_end_us":6767.219,"t_dec_end_us":6805.608,"t_npu_cb_us":6766.923,"t_npu_deq_us":4601.374,"t_npu_sub_us":4601.689,"t_out_start_us":6805.478,"t_pre_end_us":4233.246,"t_pre_enq_us":643.721,"t_pre_start_us":3878.543,"type":"window"},{"callback_cpu_us":0.259,"class":6,"confidence":0.9096054434776306,"preprocess_cpu_us":363.704,"preprocess_sched_us":1.018,"preprocess_wall_us":364.722,"seq":9,"slot":0,"t_capture_us":2817.417,"t_cb_end_us":6721.034,"t_dec_end_us":6860.719,"t_npu_cb_us":6720.775,"t_npu_deq_us":4615.393,"t_npu_sub_us":4615.56,"t_out_start_us":6860.608,"t_pre_end_us":4601.912,"t_pre_enq_us":2829.695,"t_pre_start_us":4237.19,"type":"window"},{"callback_cpu_us":0.166,"class":6,"confidence":0.9046241044998169,"preprocess_cpu_us":350.0,"preprocess_sched_us":0.462,"preprocess_wall_us":350.462,"seq":10,"slot":1,"t_capture_us":2831.084,"t_cb_end_us":6865.904,"t_dec_end_us":6891.793,"t_npu_cb_us":6865.738,"t_npu_deq_us":4960.059,"t_npu_sub_us":4960.392,"t_out_start_us":6891.719,"t_pre_end_us":4953.466,"t_pre_enq_us":2837.806,"t_pre_start_us":4603.004,"type":"window"},{"callback_cpu_us":0.204,"class":6,"confidence":0.9075157046318054,"preprocess_cpu_us":346.074,"preprocess_sched_us":0.462,"preprocess_wall_us":346.536,"seq":11,"slot":2,"t_capture_us":2999.213,"t_cb_end_us":7549.643,"t_dec_end_us":7565.346,"t_npu_cb_us":7549.439,"t_npu_deq_us":5308.206,"t_npu_sub_us":6453.72,"t_out_start_us":7565.235,"t_pre_end_us":5301.613,"t_pre_enq_us":3013.75,"t_pre_start_us":4955.077,"type":"window"},{"callback_cpu_us":0.296,"class":6,"confidence":0.9074214696884155,"preprocess_cpu_us":346.0,"preprocess_sched_us":0.48,"preprocess_wall_us":346.48,"seq":12,"slot":3,"t_capture_us":3695.489,"t_cb_end_us":7874.308,"t_dec_end_us":7880.216,"t_npu_cb_us":7874.012,"t_npu_deq_us":6465.128,"t_npu_sub_us":6745.96,"t_out_start_us":7880.012,"t_pre_end_us":5649.871,"t_pre_enq_us":3703.396,"t_pre_start_us":5303.391,"type":"window"},{"callback_cpu_us":0.148,"class":6,"confidence":0.905711829662323,"preprocess_cpu_us":344.63,"preprocess_sched_us":0.443,"preprocess_wall_us":345.073,"seq":13,"slot":4,"t_capture_us":3768.729,"t_cb_end_us":8034.993,"t_dec_end_us":8041.419,"t_npu_cb_us":8034.845,"t_npu_deq_us":6763.886,"t_npu_sub_us":6891.404,"t_out_start_us":8041.326,"t_pre_end_us":5995.463,"t_pre_enq_us":3775.655,"t_pre_start_us":5650.39,"type":"window"},{"callback_cpu_us":0.259,"class":6,"confidence":0.9047370553016663,"preprocess_cpu_us":345.093,"preprocess_sched_us":0.443,"preprocess_wall_us":345.536,"seq":14,"slot":5,"t_capture_us":4244.468,"t_cb_end_us":8209.789,"t_dec_end_us":8256.974,"t_npu_cb_us":8209.53,"t_npu_deq_us":6903.33,"t_npu_sub_us":6903.534,"t_out_start_us":8256.9,"t_pre_end_us":6341.536,"t_pre_enq_us":4256.024,"t_pre_start_us":5996.0,"type":"window"},{"callback_cpu_us":0.278,"class":6,"confidence":0.9079176783561707,"preprocess_cpu_us":377.407,"preprocess_sched_us":1.129,"preprocess_wall_us":378.536,"seq":15,"slot":6,"t_capture_us":6395.313,"t_cb_end_us":8289.863,"t_dec_end_us":8339.233,"t_npu_cb_us":8289.585,"t_npu_deq_us":6949.941,"t_npu_sub_us":7591.309,"t_out_start_us":8339.14,"t_pre_end_us":6786.997,"t_pre_enq_us":6403.221,"t_pre_start_us":6408.461,"type":"window"},{"callback_cpu_us":0.241,"class":6,"confidence":0.9045518636703491,"preprocess_cpu_us":355.333,"preprocess_sched_us":13.777,"preprocess_wall_us":369.11,"seq":16,"slot":7,"t_capture_us":6871.015,"t_cb_end_us":8835.583,"t_dec_end_us":8845.99,"t_npu_cb_us":8835.342,"t_npu_deq_us":7601.735,"t_npu_sub_us":7937.419,"t_out_start_us":8845.824,"t_pre_end_us":7255.459,"t_pre_enq_us":6880.367,"t_pre_start_us":6886.349,"type":"window"},{"callback_cpu_us":1.315,"class":6,"confidence":0.9051447510719299,"preprocess_cpu_us":359.426,"preprocess_sched_us":15.184,"preprocess_wall_us":374.61,"seq":17,"slot":0,"t_capture_us":6883.386,"t_cb_end_us":8909.824,"t_dec_end_us":8925.175,"t_npu_cb_us":8908.509,"t_npu_deq_us":7951.197,"t_npu_sub_us":8067.086,"t_out_start_us":8925.101,"t_pre_end_us":7630.809,"t_pre_enq_us":6888.275,"t_pre_start_us":7256.199,"type":"window"},{"callback_cpu_us":0.185,"class":6,"confidence":0.9064034223556519,"preprocess_cpu_us":352.241,"preprocess_sched_us":0.702,"preprocess_wall_us":352.943,"seq":18,"slot":1,"t_capture_us":6897.867,"t_cb_end_us":9024.453,"t_dec_end_us":9039.805,"t_npu_cb_us":9024.268,"t_npu_deq_us":8078.178,"t_npu_sub_us":8324.9,"t_out_start_us":9039.675,"t_pre_end_us":7985.123,"t_pre_enq_us":6901.386,"t_pre_start_us":7632.18,"type":"window"},{"callback_cpu_us":0.148,"class":6,"confidence":0.9066237807273865,"preprocess_cpu_us":365.574,"preprocess_sched_us":0.517,"preprocess_wall_us":366.091,"seq":19,"slot":2,"t_capture_us":7577.828,"t_cb_end_us":9106.175,"t_dec_end_us":9110.749,"t_npu_cb_us":9106.027,"t_npu_deq_us":8377.159,"t_npu_sub_us":8377.344,"t_out_start_us":9110.656,"t_pre_end_us":8351.862,"t_pre_enq_us":7587.643,"t_pre_start_us":7985.771,"type":"window"},{"callback_cpu_us":0.241,"class":6,"confidence":0.9061809778213501,"preprocess_cpu_us":405.686,"preprocess_sched_us":0.739,"preprocess_wall_us":406.425,"seq":20,"slot":3,"t_capture_us":7893.975,"t_cb_end_us":9837.321,"t_dec_end_us":9870.45,"t_npu_cb_us":9837.08,"t_npu_deq_us":9147.267,"t_npu_sub_us":9147.526,"t_out_start_us":9870.265,"t_pre_end_us":8762.787,"t_pre_enq_us":7901.253,"t_pre_start_us":8356.362,"type":"window"},{"callback_cpu_us":0.186,"class":6,"confidence":0.9034832715988159,"preprocess_cpu_us":377.018,"preprocess_sched_us":22.296,"preprocess_wall_us":399.314,"seq":21,"slot":4,"t_capture_us":8056.789,"t_cb_end_us":9930.154,"t_dec_end_us":9937.191,"t_npu_cb_us":9929.968,"t_npu_deq_us":9171.1,"t_npu_sub_us":9171.434,"t_out_start_us":9937.061,"t_pre_end_us":9165.619,"t_pre_enq_us":8064.215,"t_pre_start_us":8766.305,"type":"window"},{"callback_cpu_us":0.26,"class":6,"confidence":0.9062491059303284,"preprocess_cpu_us":381.537,"preprocess_sched_us":0.907,"preprocess_wall_us":382.444,"seq":22,"slot":5,"t_capture_us":8313.974,"t_cb_end_us":10248.727,"t_dec_end_us":10253.412,"t_npu_cb_us":10248.467,"t_npu_deq_us":9555.247,"t_npu_sub_us":9555.562,"t_out_start_us":10253.264,"t_pre_end_us":9549.933,"t_pre_enq_us":8321.733,"t_pre_start_us":9167.489,"type":"window"},{"callback_cpu_us":0.222,"class":6,"confidence":0.9089393615722656,"preprocess_cpu_us":366.722,"preprocess_sched_us":0.48,"preprocess_wall_us":367.202,"seq":23,"slot":6,"t_capture_us":8357.844,"t_cb_end_us":11007.928,"t_dec_end_us":11009.891,"t_npu_cb_us":11007.706,"t_npu_deq_us":10245.356,"t_npu_sub_us":10246.116,"t_out_start_us":11009.78,"t_pre_end_us":9918.894,"t_pre_enq_us":8369.696,"t_pre_start_us":9551.692,"type":"window"},{"callback_cpu_us":0.26,"class":6,"confidence":0.9060243964195251,"preprocess_cpu_us":369.278,"preprocess_sched_us":0.832,"preprocess_wall_us":370.11,"seq":24,"slot":7,"t_capture_us":8898.972,"t_cb_end_us":10999.243,"t_dec_end_us":11017.187,"t_npu_cb_us":10998.983,"t_npu_deq_us":10298.43,"t_npu_sub_us":10298.689,"t_out_start_us":11017.15,"t_pre_end_us":10292.838,"t_pre_enq_us":8918.212,"t_pre_start_us":9922.728,"type":"window"},{"callback_cpu_us":0.241,"class":6,"confidence":0.9038369059562683,"preprocess_cpu_us":372.796,"preprocess_sched_us":0.592,"preprocess_wall_us":373.388,"seq":25,"slot":0,"t_capture_us":8958.138,"t_cb_end_us":11321.075,"t_dec_end_us":11328.001,"t_npu_cb_us":11320.834,"t_npu_deq_us":10674.781,"t_npu_sub_us":10675.096,"t_out_start_us":11327.89,"t_pre_end_us":10669.503,"t_pre_enq_us":8964.083,"t_pre_start_us":10296.115,"type":"window"},{"callback_cpu_us":0.278,"class":6,"confidence":0.9072248935699463,"preprocess_cpu_us":368.37,"preprocess_sched_us":0.462,"preprocess_wall_us":368.832,"seq":26,"slot":1,"t_capture_us":9062.601,"t_cb_end_us":11656.426,"t_dec_end_us":11663.629,"t_npu_cb_us":11656.148,"t_npu_deq_us":11043.983,"t_npu_sub_us":11044.261,"t_out_start_us":11663.426,"t_pre_end_us":11039.928,"t_pre_enq_us":9067.193,"t_pre_start_us":10671.096,"type":"window"},{"callback_cpu_us":0.204,"class":6,"confidence":0.9075331091880798,"preprocess_cpu_us":371.222,"preprocess_sched_us":0.591,"preprocess_wall_us":371.813,"seq":27,"slot":2,"t_capture_us":9119.453,"t_cb_end_us":12050.443,"t_dec_end_us":12057.295,"t_npu_cb_us":12050.239,"t_npu_deq_us":11417.704,"t_npu_sub_us":11418.075,"t_out_start_us":12057.091,"t_pre_end_us":11413.315,"t_pre_enq_us":9125.36,"t_pre_start_us":11041.502,"type":"window"},{"callback_cpu_us":0.278,"class":6,"confidence":0.907685399055481,"preprocess_cpu_us":373.741,"preprocess_sched_us":0.48,"preprocess_wall_us":374.221,"seq":28,"slot":3,"t_capture_us":9904.524,"t_cb_end_us":12471.701,"t_dec_end_us":12478.182,"t_npu_cb_us":12471.423,"t_npu_deq_us":11793.722,"t_npu_sub_us":11793.962,"t_out_start_us":12477.942,"t_pre_end_us":11789.407,"t_pre_enq_us":9915.783,"t_pre_start_us":11415.186,"type":"window"},{"callback_cpu_us":0.204,"class":6,"confidence":0.9079890847206116,"preprocess_cpu_us":368.963,"preprocess_sched_us":13.239,"preprocess_wall_us":382.202,"seq":29,"slot":4,"t_capture_us":9947.45,"t_cb_end_us":12806.163,"t_dec_end_us":12812.515,"t_npu_cb_us":12805.959,"t_npu_deq_us":12180.757,"t_npu_sub_us":12181.035,"t_out_start_us":12812.385,"t_pre_end_us":12173.387,"t_pre_enq_us":9954.079,"t_pre_start_us":11791.185,"type":"window"},{"callback_cpu_us":0.185,"class":6,"confidence":0.9080951809883118,"preprocess_cpu_us":354.796,"preprocess_sched_us":0.444,"preprocess_wall_us":355.24,"seq":30,"slot":5,"t_capture_us":10264.097,"t_cb_end_us":13207.106,"t_dec_end_us":13212.495,"t_npu_cb_us":13206.921,"t_npu_deq_us":12535.219,"t_npu_sub_us":12535.497,"t_out_start_us":13212.347,"t_pre_end_us":12531.053,"t_pre_enq_us":10269.93,"t_pre_start_us":12175.813,"type":"window"},{"callback_cpu_us":0.296,"class":6,"confidence":0.9041827321052551,"preprocess_cpu_us":380.722,"preprocess_sched_us":0.591,"preprocess_wall_us":381.313,"seq":31,"slot":6,"t_capture_us":11020.224,"t_cb_end_us":13542.142,"t_dec_end_us":13549.346,"t_npu_cb_us":13541.846,"t_npu_deq_us":12918.848,"t_npu_sub_us":12919.292,"t_out_start_us":13549.105,"t_pre_end_us":12914.014,"t_pre_enq_us":11027.057,"t_pre_start_us":12532.701,"type":"window"},{"callback_cpu_us":0.24,"class":6,"confidence":0.9033971428871155,"preprocess_cpu_us":370.13,"preprocess_sched_us":0.628,"preprocess_wall_us":370.758,"seq":32,"slot":7,"t_capture_us":11027.872,"t_cb_end_us":13926.733,"t_dec_end_us":13932.993,"t_npu_cb_us":13926.493,"t_npu_deq_us":13290.976,"t_npu_sub_us":13291.254,"t_out_start_us":13932.881,"t_pre_end_us":13286.754,"t_pre_enq_us":11031.113,"t_pre_start_us":12915.996,"type":"window"},{"callback_cpu_us":0.315,"class":6,"confidence":0.9031072854995728,"preprocess_cpu_us":369.315,"preprocess_sched_us":0.702,"preprocess_wall_us":370.017,"seq":33,"slot":0,"t_capture_us":11338.723,"t_cb_end_us":14346.565,"t_dec_end_us":14352.399,"t_npu_cb_us":14346.25,"t_npu_deq_us":13662.623,"t_npu_sub_us":13662.882,"t_out_start_us":14352.306,"t_pre_end_us":13658.456,"t_pre_enq_us":11345.705,"t_pre_start_us":13288.439,"type":"window"},{"callback_cpu_us":0.352,"class":6,"confidence":0.9096054434776306,"preprocess_cpu_us":372.352,"preprocess_sched_us":0.665,"preprocess_wall_us":373.017,"seq":34,"slot":1,"t_capture_us":11677.315,"t_cb_end_us":14663.564,"t_dec_end_us":14670.638,"t_npu_cb_us":14663.212,"t_npu_deq_us":14037.733,"t_npu_sub_us":14038.029,"t_out_start_us":14670.509,"t_pre_end_us":14033.27,"t_pre_enq_us":11683.981,"t_pre_start_us":13660.253,"type":"window"},{"callback_cpu_us":0.334,"class":6,"confidence":0.9046241044998169,"preprocess_cpu_us":369.074,"preprocess_sched_us":0.481,"preprocess_wall_us":369.555,"seq":35,"slot":2,"t_capture_us":12069.98,"t_cb_end_us":15058.267,"t_dec_end_us":15065.563,"t_npu_cb_us":15057.933,"t_npu_deq_us":14408.769,"t_npu_sub_us":14409.195,"t_out_start_us":15065.452,"t_pre_end_us":14404.51,"t_pre_enq_us":12076.702,"t_pre_start_us":14034.955,"type":"window"},{"callback_cpu_us":0.241,"class":6,"confidence":0.9075157046318054,"preprocess_cpu_us":370.222,"preprocess_sched_us":0.573,"preprocess_wall_us":370.795,"seq":36,"slot":3,"t_capture_us":12489.571,"t_cb_end_us":15429.932,"t_dec_end_us":15436.247,"t_npu_cb_us":15429.691,"t_npu_deq_us":14781.545,"t_npu_sub_us":14781.823,"t_out_start_us":15436.117,"t_pre_end_us":14777.064,"t_pre_enq_us":12495.071,"t_pre_start_us":14406.269,"type":"window"},{"callback_cpu_us":0.167,"class":6,"confidence":0.9074214696884155,"preprocess_cpu_us":370.426,"preprocess_sched_us":0.518,"preprocess_wall_us":370.944,"seq":37,"slot":4,"t_capture_us":12823.052,"t_cb_end_us":15780.579,"t_dec_end_us":15786.19,"t_npu_cb_us":15780.412,"t_npu_deq_us":15154.359,"t_npu_sub_us":15154.637,"t_out_start_us":15786.061,"t_pre_end_us":15150.063,"t_pre_enq_us":12828.885,"t_pre_start_us":14779.119,"type":"window"},{"callback_cpu_us":0.352,"class":6,"confidence":0.905711829662323,"preprocess_cpu_us":373.74,"preprocess_sched_us":0.481,"preprocess_wall_us":374.221,"seq":38,"slot":5,"t_capture_us":13223.05,"t_cb_end_us":16166.022,"t_dec_end_us":16171.596,"t_npu_cb_us":16165.67,"t_npu_deq_us":15530.284,"t_npu_sub_us":15530.654,"t_out_start_us":16171.467,"t_pre_end_us":15526.228,"t_pre_enq_us":13229.643,"t_pre_start_us":15152.007,"type":"window"},{"callback_cpu_us":0.278,"class":6,"confidence":0.9047370553016663,"preprocess_cpu_us":372.37,"preprocess_sched_us":0.481,"preprocess_wall_us":372.851,"seq":39,"slot":6,"t_capture_us":13562.642,"t_cb_end_us":16567.151,"t_dec_end_us":16573.058,"t_npu_cb_us":16566.873,"t_npu_deq_us":15905.06,"t_npu_sub_us":15905.634,"t_out_start_us":16572.947,"t_pre_end_us":15900.505,"t_pre_enq_us":13569.068,"t_pre_start_us":15527.654,"type":"window"},{"callback_cpu_us":0.426,"class":6,"confidence":0.9079176783561707,"preprocess_cpu_us":369.185,"preprocess_sched_us":0.592,"preprocess_wall_us":369.777,"seq":40,"slot":7,"t_capture_us":13943.992,"t_cb_end_us":16952.946,"t_dec_end_us":16959.353,"t_npu_cb_us":16952.52,"t_npu_deq_us":16276.818,"t_npu_sub_us":16277.152,"t_out_start_us":16959.186,"t_pre_end_us":16272.226,"t_pre_enq_us":13950.974,"t_pre_start_us":15902.449,"type":"window"}]};
 
-  const hopMs = DATA.hopMs;
-  const preprocessMs = 1000 / DATA.completedWindowsS;
-  const npuWaitMs = DATA.queueWaitUs / 1000;
-  const npuInferMs = DATA.inferenceUs / 1000;
-  const npuLatencyMs = DATA.latencyUs / 1000;
-  const npuOtherMs = Math.max(0, npuLatencyMs - npuWaitMs - npuInferMs);
-  const windowCount = 40;
+  const PAGE_SIZE = 40;
+  let allMeta = DEFAULT_TRACE.meta;
+  let allWindows = DEFAULT_TRACE.windows;
 
-  const segments = [];
-  for (let i = 0; i < windowCount; i++) {
-    const start = i * hopMs;
-    const preEnd = start + preprocessMs;
-    const wait0 = preEnd;
-    const wait1 = wait0 + npuWaitMs;
-    const infer1 = wait1 + npuInferMs;
-    const other1 = wait0 + npuLatencyMs;
-    segments.push(
-      {
-        window: i, x0: start, x1: preEnd, ms: preprocessMs,
-        color: "var(--pre)", stage: "preprocess", kind: "estimated",
-      },
-      {
-        window: i, x0: wait0, x1: wait1, ms: npuWaitMs,
-        color: "var(--wait)", stage: "NPU queue wait", kind: "measured",
-      },
-      {
-        window: i, x0: wait1, x1: infer1, ms: npuInferMs,
-        color: "var(--infer)", stage: "NPU inference", kind: "measured",
-      },
-      {
-        window: i, x0: infer1, x1: other1, ms: npuOtherMs,
-        color: "var(--other)", stage: "NPU other", kind: "derived",
-      }
-    );
-  }
-
-  const xMax =
-    Math.max(
-      (windowCount - 1) * hopMs + preprocessMs + npuLatencyMs,
-      Math.max(...segments.map((s) => s.x1))
-    ) * 1.03;
-
-  const margin = { top: 28, right: 20, bottom: 44, left: 56 };
-  const width = 960;
-  const rowH = 22;
-  const plotH = windowCount * rowH;
-  const height = margin.top + plotH + margin.bottom;
-  const plotW = width - margin.left - margin.right;
-  const x = (ms) => margin.left + (ms / xMax) * plotW;
-  const yRow = (i) => margin.top + i * rowH;
-  const fmt = (v) => v.toFixed(2);
-
+  const fileInput = document.getElementById("fileInput");
+  const dropzone = document.getElementById("dropzone");
+  const offsetSlider = document.getElementById("offsetSlider");
+  const offsetLabel = document.getElementById("offsetLabel");
+  const metaInfo = document.getElementById("metaInfo");
+  const statsEl = document.getElementById("stats");
   const svg = document.getElementById("chart");
-  svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
-
   const grid = document.getElementById("grid");
-  const hops = document.getElementById("hops");
   const bars = document.getElementById("bars");
   const labels = document.getElementById("labels");
   const axes = document.getElementById("axes");
   const tip = document.getElementById("tip");
+
+  function percentile(sorted, p) {
+    if (!sorted.length) return 0;
+    const rank = Math.min(sorted.length, Math.max(1, Math.ceil((p / 100) * sorted.length)));
+    return sorted[rank - 1];
+  }
+
+  function summarize(vals) {
+    if (!vals.length) return { mean: 0, p95: 0, max: 0 };
+    const sorted = [...vals].sort((a, b) => a - b);
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    return { mean, p95: percentile(sorted, 95), max: sorted[sorted.length - 1] };
+  }
 
   function el(name, attrs, parent) {
     const node = document.createElementNS("http://www.w3.org/2000/svg", name);
@@ -342,99 +230,212 @@
     return node;
   }
 
-  for (let i = 0; i < windowCount; i++) {
-    if (i % 2 === 0) {
-      el("rect", {
-        x: margin.left,
-        y: yRow(i),
-        width: plotW,
-        height: rowH,
-        fill: "var(--row)",
-      }, grid);
-    }
+  function clearChildren(node) {
+    while (node.firstChild) node.removeChild(node.firstChild);
   }
 
-  for (let hop = hopMs; hop < xMax; hop += hopMs) {
-    const major = hop % 5 === 0;
-    el("line", {
-      x1: x(hop), y1: margin.top,
-      x2: x(hop), y2: margin.top + plotH,
-      stroke: "var(--hop)", "stroke-width": "1",
-      "stroke-dasharray": major ? "5 3" : "1 3",
-      opacity: major ? "0.85" : "0.28",
-    }, hops);
-    if (major) {
+  function renderStats(windows) {
+    const preCpu = summarize(windows.map((w) => w.preprocess_cpu_us));
+    const preWall = summarize(windows.map((w) => w.preprocess_wall_us));
+    const sched = summarize(windows.map((w) => w.preprocess_sched_us));
+    const npuRt = summarize(windows.map((w) => Math.max(0, w.t_npu_cb_us - w.t_npu_sub_us)));
+    const e2e = summarize(windows.map((w) => Math.max(0, w.t_dec_end_us - w.t_capture_us)));
+
+    const cards = [
+      {
+        label: "Preprocess CPU",
+        value: `${(preCpu.mean / 1000).toFixed(3)} ms`,
+        tag: `p95 ${(preCpu.p95 / 1000).toFixed(3)} ms · max ${(preCpu.max / 1000).toFixed(3)} ms`,
+      },
+      {
+        label: "Preprocess Wall",
+        value: `${(preWall.mean / 1000).toFixed(3)} ms`,
+        tag: `p95 ${(preWall.p95 / 1000).toFixed(3)} ms · max ${(preWall.max / 1000).toFixed(3)} ms`,
+      },
+      {
+        label: "Sched Wait (wall − cpu)",
+        value: `${sched.mean.toFixed(1)} µs`,
+        tag: `p95 ${sched.p95.toFixed(1)} µs · max ${sched.max.toFixed(1)} µs`,
+      },
+      {
+        label: "NPU Roundtrip",
+        value: `${(npuRt.mean / 1000).toFixed(3)} ms`,
+        tag: `p95 ${(npuRt.p95 / 1000).toFixed(3)} ms · max ${(npuRt.max / 1000).toFixed(3)} ms`,
+      },
+      {
+        label: "E2E Capture → Decision",
+        value: `${(e2e.mean / 1000).toFixed(2)} ms`,
+        tag: `p95 ${(e2e.p95 / 1000).toFixed(2)} ms · ${windows.length} windows`,
+      },
+    ];
+
+    statsEl.innerHTML = cards
+      .map(
+        (c) => `<div class="stat"><div class="label">${c.label}</div><div class="value">${c.value}</div><div class="tag">${c.tag}</div></div>`
+      )
+      .join("");
+  }
+
+  function render() {
+    const start = Math.min(
+      Math.max(0, Number(offsetSlider.value) || 0),
+      Math.max(0, allWindows.length - 1)
+    );
+    const slice = allWindows.slice(start, start + PAGE_SIZE);
+    offsetLabel.textContent = slice.length
+      ? `#${start + 1}..#${start + slice.length} / ${allWindows.length}`
+      : "0";
+    metaInfo.textContent = allMeta
+      ? `mode=${allMeta.mode || "?"} · hop=${allMeta.hop_ms || "?"} ms · total=${allWindows.length}`
+      : "";
+
+    renderStats(allWindows);
+    clearChildren(grid);
+    clearChildren(bars);
+    clearChildren(labels);
+    clearChildren(axes);
+    if (!slice.length) return;
+
+    const baseUs = Math.min(...slice.map((w) => w.t_capture_us));
+    const maxEndUs = Math.max(...slice.map((w) => w.t_dec_end_us));
+    const spanMs = Math.max(0.5, (maxEndUs - baseUs) / 1000.0) * 1.04;
+
+    const margin = { top: 24, right: 20, bottom: 44, left: 68 };
+    const width = 980;
+    const rowH = 22;
+    const plotH = slice.length * rowH;
+    const height = margin.top + plotH + margin.bottom;
+    const plotW = width - margin.left - margin.right;
+    svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+
+    const x = (us) => margin.left + (((us - baseUs) / 1000.0) / spanMs) * plotW;
+    const yRow = (i) => margin.top + i * rowH;
+    const barH = rowH * 0.58;
+
+    slice.forEach((w, idx) => {
+      if (idx % 2 === 0) {
+        el("rect", {
+          x: margin.left, y: yRow(idx), width: plotW, height: rowH, fill: "var(--row)",
+        }, grid);
+      }
       el("text", {
-        x: x(hop), y: margin.top - 8,
-        fill: "#777", "font-size": "11", "text-anchor": "middle",
-      }, hops).textContent = `${hop}`;
-    }
-  }
+        x: margin.left - 10,
+        y: yRow(idx) + rowH / 2 + 4,
+        fill: "#333", "font-size": "11", "text-anchor": "end",
+        "font-variant-numeric": "tabular-nums",
+      }, labels).textContent = `seq ${w.seq}`;
 
-  el("line", {
-    x1: margin.left, y1: margin.top + plotH,
-    x2: margin.left + plotW, y2: margin.top + plotH,
-    stroke: "#bbb", "stroke-width": "1",
-  }, axes);
-  el("line", {
-    x1: margin.left, y1: margin.top,
-    x2: margin.left, y2: margin.top + plotH,
-    stroke: "#bbb", "stroke-width": "1",
-  }, axes);
+      const preCpuEnd = Math.min(w.t_pre_end_us, w.t_pre_start_us + w.preprocess_cpu_us);
+      const segs = [
+        { name: "Capture copy", a: w.t_capture_us, b: w.t_pre_enq_us, color: "var(--cap)" },
+        { name: "Capture queue wait", a: w.t_pre_enq_us, b: w.t_pre_start_us, color: "var(--qcap)" },
+        { name: "Preprocess CPU", a: w.t_pre_start_us, b: preCpuEnd, color: "var(--pre-cpu)" },
+        { name: "Preprocess sched wait", a: preCpuEnd, b: w.t_pre_end_us, color: "var(--pre-sched)" },
+        { name: "NPU queue + throttle wait", a: w.t_pre_end_us, b: w.t_npu_sub_us, color: "var(--qnpu)" },
+        { name: "NPU roundtrip", a: w.t_npu_sub_us, b: w.t_npu_cb_us, color: "var(--npu)" },
+        { name: "Callback CPU", a: w.t_npu_cb_us, b: w.t_cb_end_us, color: "var(--cb)" },
+        { name: "Completion wait", a: w.t_cb_end_us, b: w.t_out_start_us, color: "var(--qcomp)" },
+        { name: "Decision CPU", a: w.t_out_start_us, b: w.t_dec_end_us, color: "var(--dec)" },
+      ];
 
-  const tickCount = 8;
-  for (let i = 0; i <= tickCount; i++) {
-    const ms = (xMax * i) / tickCount;
-    const px = x(ms);
+      const y = yRow(idx) + (rowH - barH) / 2;
+      segs.forEach((seg) => {
+        const durUs = Math.max(0, seg.b - seg.a);
+        if (durUs <= 0) return;
+        const x0 = x(seg.a);
+        const pw = Math.max(1.0, x(seg.b) - x0);
+        const rect = el("rect", {
+          x: x0, y, width: pw, height: barH, fill: seg.color, rx: "1.5",
+          style: "cursor:pointer",
+        }, bars);
+        const msg = `seq=${w.seq} (slot ${w.slot}) · ${seg.name}: ${durUs.toFixed(1)} µs (pre_cpu=${w.preprocess_cpu_us.toFixed(1)} µs, sched=${w.preprocess_sched_us.toFixed(1)} µs)`;
+        rect.addEventListener("pointerenter", (ev) => {
+          tip.style.display = "block";
+          tip.textContent = msg;
+          tip.style.left = `${ev.clientX + 12}px`;
+          tip.style.top = `${ev.clientY + 12}px`;
+        });
+        rect.addEventListener("pointermove", (ev) => {
+          tip.style.left = `${ev.clientX + 12}px`;
+          tip.style.top = `${ev.clientY + 12}px`;
+        });
+        rect.addEventListener("pointerleave", () => {
+          tip.style.display = "none";
+        });
+      });
+    });
+
     el("line", {
-      x1: px, y1: margin.top + plotH,
-      x2: px, y2: margin.top + plotH + 6,
-      stroke: "#999", "stroke-width": "1",
+      x1: margin.left, y1: margin.top + plotH,
+      x2: margin.left + plotW, y2: margin.top + plotH,
+      stroke: "#bbb", "stroke-width": "1",
     }, axes);
-    el("text", {
-      x: px, y: margin.top + plotH + 22,
-      fill: "#666", "font-size": "12", "text-anchor": "middle",
-    }, axes).textContent = fmt(ms);
-  }
-  el("text", {
-    x: margin.left + plotW / 2, y: height - 6,
-    fill: "#555", "font-size": "12", "text-anchor": "middle",
-  }, axes).textContent = "time (ms)";
+    el("line", {
+      x1: margin.left, y1: margin.top,
+      x2: margin.left, y2: margin.top + plotH,
+      stroke: "#bbb", "stroke-width": "1",
+    }, axes);
 
-  for (let i = 0; i < windowCount; i++) {
+    const ticks = 8;
+    for (let i = 0; i <= ticks; i++) {
+      const ms = (spanMs * i) / ticks;
+      const px = margin.left + (i / ticks) * plotW;
+      el("line", {
+        x1: px, y1: margin.top + plotH, x2: px, y2: margin.top + plotH + 6,
+        stroke: "#999", "stroke-width": "1",
+      }, axes);
+      el("text", {
+        x: px, y: margin.top + plotH + 22,
+        fill: "#666", "font-size": "12", "text-anchor": "middle",
+      }, axes).textContent = ms.toFixed(2);
+    }
     el("text", {
-      x: margin.left - 10,
-      y: yRow(i) + rowH / 2 + 4,
-      fill: "#333", "font-size": "11", "text-anchor": "end",
-      "font-variant-numeric": "tabular-nums",
-    }, labels).textContent = `W${i}`;
+      x: margin.left + plotW / 2, y: height - 6,
+      fill: "#555", "font-size": "12", "text-anchor": "middle",
+    }, axes).textContent = "relative pipeline time (ms)";
   }
 
-  const barH = rowH * 0.55;
-  segments.forEach((seg) => {
-    const y = yRow(seg.window) + (rowH - barH) / 2;
-    const x0 = x(seg.x0);
-    const w = Math.max(1.2, x(seg.x1) - x0);
-    const rect = el("rect", {
-      x: x0, y, width: w, height: barH,
-      fill: seg.color, rx: "2",
-      style: "cursor:pointer",
-    }, bars);
-    const text = `W${seg.window} ${seg.stage} · ${fmt(seg.ms)} ms (${seg.kind})`;
-    rect.addEventListener("pointerenter", (ev) => {
-      tip.style.display = "block";
-      tip.textContent = text;
-      tip.style.left = `${ev.clientX + 12}px`;
-      tip.style.top = `${ev.clientY + 12}px`;
-    });
-    rect.addEventListener("pointermove", (ev) => {
-      tip.style.left = `${ev.clientX + 12}px`;
-      tip.style.top = `${ev.clientY + 12}px`;
-    });
-    rect.addEventListener("pointerleave", () => {
-      tip.style.display = "none";
-    });
+  function loadJsonlText(text) {
+    let meta = {};
+    const windows = [];
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim();
+      if (!line) continue;
+      try {
+        const obj = JSON.parse(line);
+        if (obj.type === "trace_meta") meta = obj;
+        else if (obj.type === "window") windows.push(obj);
+      } catch (_) {}
+    }
+    if (!windows.length) return;
+    allMeta = meta;
+    allWindows = windows;
+    offsetSlider.max = Math.max(0, allWindows.length - PAGE_SIZE);
+    offsetSlider.value = "0";
+    render();
+  }
+
+  fileInput.addEventListener("change", (ev) => {
+    const file = ev.target.files && ev.target.files[0];
+    if (!file) return;
+    file.text().then(loadJsonlText);
   });
+
+  dropzone.addEventListener("dragover", (ev) => {
+    ev.preventDefault();
+    dropzone.classList.add("drop-active");
+  });
+  dropzone.addEventListener("dragleave", () => dropzone.classList.remove("drop-active"));
+  dropzone.addEventListener("drop", (ev) => {
+    ev.preventDefault();
+    dropzone.classList.remove("drop-active");
+    const file = ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+    if (file) file.text().then(loadJsonlText);
+  });
+
+  offsetSlider.addEventListener("input", render);
+  offsetSlider.max = Math.max(0, allWindows.length - PAGE_SIZE);
+  render();
 })();
   </script>
 </body>

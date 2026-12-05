@@ -1,0 +1,19 @@
+{
+  "entries": [
+    {
+      "path": "/home/kau-2024128055/dx-all-suite/.deepx/skills"
+    },
+    {
+      "path": "/home/kau-2024128055/dx-all-suite/dx-runtime/.deepx/skills"
+    },
+    {
+      "path": "/home/kau-2024128055/dx-all-suite/dx-runtime/dx_app/.deepx/skills"
+    },
+    {
+      "path": "/home/kau-2024128055/dx-all-suite/dx-runtime/dx_stream/.deepx/skills"
+    },
+    {
+      "path": "/home/kau-2024128055/dx-all-suite/dx-compiler/.deepx/skills"
+    }
+  ]
+}

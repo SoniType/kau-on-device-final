@@ -1,7 +1,7 @@
 #include "telemetry_collector.hpp"
+#include "latency_stats.hpp"
 
 #include <dxrt/dxrt_cxx_api.h>
-#include <unistd.h>
 
 #include <algorithm>
 #include <chrono>
@@ -68,6 +68,15 @@ double cpu_usage_percent(const CpuTimes& before, const CpuTimes& after) {
            static_cast<double>(total_after - total_before);
 }
 
+double process_cpu_percent(
+    std::uint64_t process_cpu_delta_ns, std::uint64_t wall_delta_ns) {
+    if (wall_delta_ns == 0U) {
+        return 0.0;
+    }
+    return 100.0 * static_cast<double>(process_cpu_delta_ns) /
+           static_cast<double>(wall_delta_ns);
+}
+
 ProcessMemory parse_process_status(const std::string& text) {
     ProcessMemory memory;
     memory.rss_bytes = parse_kilobyte_field(text, "VmRSS:");
@@ -84,7 +93,17 @@ SystemMemory parse_meminfo(const std::string& text) {
 }
 
 TelemetryCollector::TelemetryCollector(std::string power_sysfs_path)
-    : power_sensor_(std::move(power_sysfs_path)) {}
+    : power_sensor_(std::move(power_sysfs_path)) {
+    reset_baseline();
+}
+
+void TelemetryCollector::reset_baseline() {
+    const ParsedCpuStat cpu = parse_proc_stat(read_text("/proc/stat"));
+    previous_cpu_ = cpu.total;
+    previous_process_cpu_ns_ = process_cpu_now_ns();
+    previous_wall_ns_ = steady_now_ns();
+    has_previous_ = true;
+}
 
 std::string TelemetryCollector::read_text(const std::string& path) {
     std::ifstream input(path);
@@ -115,30 +134,6 @@ double TelemetryCollector::read_millidegrees(
     return value / 1000.0;
 }
 
-std::uint64_t TelemetryCollector::process_ticks() {
-    const std::string stat = read_text("/proc/self/stat");
-    const std::size_t right_parenthesis = stat.rfind(')');
-    if (right_parenthesis == std::string::npos ||
-        right_parenthesis + 2U >= stat.size()) {
-        return 0;
-    }
-    std::istringstream fields(stat.substr(right_parenthesis + 2U));
-    std::vector<std::string> values;
-    std::string value;
-    while (fields >> value) {
-        values.push_back(value);
-    }
-    if (values.size() <= 12U) {
-        return 0;
-    }
-    try {
-        return static_cast<std::uint64_t>(std::stoull(values[11])) +
-               static_cast<std::uint64_t>(std::stoull(values[12]));
-    } catch (const std::exception&) {
-        return 0;
-    }
-}
-
 TelemetrySnapshot TelemetryCollector::sample() {
     TelemetrySnapshot snapshot;
     snapshot.monotonic_ms = static_cast<std::uint64_t>(
@@ -147,27 +142,25 @@ TelemetrySnapshot TelemetryCollector::sample() {
             .count());
 
     const ParsedCpuStat cpu = parse_proc_stat(read_text("/proc/stat"));
-    const std::uint64_t current_process_ticks = process_ticks();
+    const std::uint64_t current_process_cpu_ns = process_cpu_now_ns();
+    const std::uint64_t current_wall_ns = steady_now_ns();
     if (has_previous_) {
         snapshot.system_cpu_percent =
             cpu_usage_percent(previous_cpu_, cpu.total);
-        const std::uint64_t total_delta =
-            cpu.total.total() >= previous_cpu_.total()
-                ? cpu.total.total() - previous_cpu_.total()
+        const std::uint64_t process_delta_ns =
+            current_process_cpu_ns >= previous_process_cpu_ns_
+                ? current_process_cpu_ns - previous_process_cpu_ns_
                 : 0U;
-        const std::uint64_t process_delta =
-            current_process_ticks >= previous_process_ticks_
-                ? current_process_ticks - previous_process_ticks_
+        const std::uint64_t wall_delta_ns =
+            current_wall_ns >= previous_wall_ns_
+                ? current_wall_ns - previous_wall_ns_
                 : 0U;
-        const long processors = std::max(1L, sysconf(_SC_NPROCESSORS_ONLN));
-        if (total_delta > 0U) {
-            snapshot.process_cpu_percent =
-                100.0 * static_cast<double>(process_delta) /
-                static_cast<double>(total_delta) * processors;
-        }
+        snapshot.process_cpu_percent =
+            process_cpu_percent(process_delta_ns, wall_delta_ns);
     }
     previous_cpu_ = cpu.total;
-    previous_process_ticks_ = current_process_ticks;
+    previous_process_cpu_ns_ = current_process_cpu_ns;
+    previous_wall_ns_ = current_wall_ns;
     has_previous_ = true;
 
     snapshot.process_memory =

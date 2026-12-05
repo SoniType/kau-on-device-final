@@ -229,6 +229,8 @@ AppConfig load_config(const std::string& path) {
             "interval_ms", config.telemetry_interval_ms);
     config.telemetry_jsonl =
         developer.value("jsonl", config.telemetry_jsonl);
+    config.trace_jsonl =
+        developer.value("trace_jsonl", config.trace_jsonl);
     config.power_sysfs_path =
         developer.value("power_sysfs_path", config.power_sysfs_path);
 
@@ -259,6 +261,8 @@ void apply_cli_overrides(int argc, char** argv, AppConfig& config) {
             config.developer_mode = true;
         } else if (argument == "--telemetry-jsonl") {
             config.telemetry_jsonl = need_value(argc, argv, index);
+        } else if (argument == "--trace-jsonl") {
+            config.trace_jsonl = need_value(argc, argv, index);
         } else if (argument == "--no-hid") {
             config.hid_enabled = false;
         } else if (argument == "--hid-transport") {
@@ -337,7 +341,8 @@ void print_usage(const char* program) {
         << "       [--device ALSA] [--hop-ms N] [--consecutive N]\n"
         << "       [--cooldown-ms N] [--dev-mode]"
            " [--telemetry-jsonl FILE]\n"
-        << "       [--hid-transport network|uart] [--hid-host IP]\n"
+        << "       [--trace-jsonl FILE]"
+           " [--hid-transport network|uart] [--hid-host IP]\n"
         << "       [--hid-port PORT] [--uart DEVICE] [--no-hid]\n";
 }
 
